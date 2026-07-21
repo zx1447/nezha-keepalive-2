@@ -1,7 +1,6 @@
 "use node";
 
 import { api } from "encore.dev/api";
-import { cronJobs } from "encore.dev/cron";
 import https from "https";
 import http from "http";
 
@@ -20,11 +19,11 @@ interface PingResult {
   error?: string;
 }
 
-function ping(url: string, method: string = "GET"): Promise<PingResult> {
+function ping(url: string): Promise<PingResult> {
   return new Promise((resolve) => {
     const start = Date.now();
     const mod = url.startsWith("https") ? https : http;
-    const req = mod.request(url, { method, timeout: 15000, rejectUnauthorized: false } as any, (res) => {
+    const req = mod.request(url, { method: "GET", timeout: 15000, rejectUnauthorized: false } as any, (res) => {
       res.resume();
       resolve({ url, status: res.statusCode || 0, time: Date.now() - start, ok: (res.statusCode || 0) < 500 });
     });
@@ -34,15 +33,19 @@ function ping(url: string, method: string = "GET"): Promise<PingResult> {
   });
 }
 
-const crons = cronJobs();
-
-crons.interval("keepalive-ping", { minutes: 5 }, async () => {
-  console.log("[KeepAlive] ping cycle");
+// 每 5 分钟 ping 所有探针（用 setInterval 代替 Encore cron）
+async function pingAllTargets() {
   for (const url of TARGETS) {
     const r = await ping(url);
-    console.log(`[KeepAlive] ${url} -> ${r.status} (${r.time}ms)`);
+    console.log(`[KeepAlive] ${url} -> ${r.status} (${r.time}ms) ${r.ok ? "OK" : r.error || "FAIL"}`);
   }
-});
+}
+
+// 启动时 ping 一次
+pingAllTargets();
+
+// 每 5 分钟 ping
+setInterval(pingAllTargets, 5 * 60 * 1000);
 
 export const pingAll = api(
   { expose: true, method: "GET", path: "/ping" },
@@ -54,5 +57,3 @@ export const pingAll = api(
     return { results };
   }
 );
-
-export default crons;
